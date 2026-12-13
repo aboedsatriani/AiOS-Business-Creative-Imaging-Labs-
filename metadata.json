@@ -1,0 +1,6 @@
+{
+  "name": "Creative Imaging Labs™ — AI Production Studio",
+  "description": "Studio orkestrasi kreatif multi-model AI untuk produksi visual komersial, sintesis video sinematik, komparasi 4-engine paralel, dan 4x print upscaling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

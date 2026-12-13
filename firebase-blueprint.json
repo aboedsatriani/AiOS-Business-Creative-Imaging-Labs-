@@ -1,0 +1,883 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile synchronized with OAuth identity, subscription tier, role, and atomic credit balance cache.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified user email address."
+        },
+        "full_name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name of the user."
+        },
+        "avatar_url": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Profile avatar URL."
+        },
+        "oauth_provider": {
+          "type": "string",
+          "enum": ["google", "apple"],
+          "description": "OAuth identity provider."
+        },
+        "oauth_provider_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Unique provider subject identifier."
+        },
+        "is_private_relay": {
+          "type": "boolean",
+          "description": "Flag indicating Apple Hide My Email relay address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["USER", "ADMIN"],
+          "description": "Role-based access control level."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["FREE", "PRO"],
+          "description": "Subscription tier."
+        },
+        "pro_expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional PRO subscription expiry timestamp."
+        },
+        "is_suspended": {
+          "type": "boolean",
+          "description": "Administrative suspension flag."
+        },
+        "credit_balance": {
+          "type": "integer",
+          "description": "Cached non-negative credit balance kept atomically in sync with credit_ledger."
+        },
+        "last_ledger_id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Most recent credit_ledger document ID applied atomically to credit_balance."
+        },
+        "last_login_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sign-in."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable account creation server timestamp."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest profile mutation server timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "oauth_provider",
+        "oauth_provider_id",
+        "is_private_relay",
+        "role",
+        "tier",
+        "is_suspended",
+        "credit_balance",
+        "last_login_at",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "ModelRegistryEntry": {
+      "title": "ModelRegistryEntry",
+      "description": "Single source of truth for AI generation engines, prompt strategies, unit API cost, and credit weight.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Unique slug identifier matching document ID."
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Human-readable engine name."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["replicate", "fal", "vertex", "openai", "gemini"],
+          "description": "Upstream inference gateway provider."
+        },
+        "provider_model_id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Provider-specific model path."
+        },
+        "prompt_strategy": {
+          "type": "string",
+          "enum": ["NATURAL_PROSE", "TAG_WEIGHTED", "UPSCALER"],
+          "description": "Prompt compiler strategy."
+        },
+        "base_credit_cost": {
+          "type": "integer",
+          "description": "Positive integer credit cost per base invocation."
+        },
+        "api_unit_cost_usd": {
+          "type": "number",
+          "description": "Estimated upstream API COGS in USD."
+        },
+        "is_pro_only": {
+          "type": "boolean",
+          "description": "Whether model requires PRO tier."
+        },
+        "max_resolution": {
+          "type": "string",
+          "enum": ["1K", "2K", "4K"],
+          "description": "Maximum supported resolution."
+        },
+        "is_active": {
+          "type": "boolean",
+          "description": "Whether model is active for public discovery and dispatch."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "slug",
+        "display_name",
+        "provider",
+        "provider_model_id",
+        "prompt_strategy",
+        "base_credit_cost",
+        "api_unit_cost_usd",
+        "is_pro_only",
+        "max_resolution",
+        "is_active",
+        "created_at"
+      ]
+    },
+    "PromptPreset": {
+      "title": "PromptPreset",
+      "description": "Smart Prompt Engine curated preset with structured template blocks and default generation parameters.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_\\-]+$",
+          "description": "Unique preset slug matching document ID."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Preset studio category."
+        },
+        "style_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Display style title."
+        },
+        "template_blocks": {
+          "type": "object",
+          "description": "Structured map of prompt blocks (subject, lighting, camera, style)."
+        },
+        "negative_prompt": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional negative prompt guardrails."
+        },
+        "default_params": {
+          "type": "object",
+          "description": "Default inference parameters map."
+        },
+        "is_pro_only": {
+          "type": "boolean",
+          "description": "Whether preset is restricted to PRO tier."
+        },
+        "is_active": {
+          "type": "boolean",
+          "description": "Whether preset is active."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "slug",
+        "category",
+        "style_name",
+        "template_blocks",
+        "default_params",
+        "is_pro_only",
+        "is_active",
+        "created_at"
+      ]
+    },
+    "GenerationJob": {
+      "title": "GenerationJob",
+      "description": "AI generation job tracking prompt compilation, credit cost, execution status, latency, and output storage keys.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "model_id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced document ID in model_registry."
+        },
+        "preset_id": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional referenced document ID in prompt_presets."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["GENERATE", "IMG2IMG", "UPSCALE_4X", "INPAINT"],
+          "description": "Core engine execution mode."
+        },
+        "resolution": {
+          "type": "string",
+          "enum": ["1K", "2K", "4K"],
+          "description": "Target output resolution."
+        },
+        "aspect_ratio": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 10,
+          "description": "Target aspect ratio such as 1:1, 4:5, 16:9, or 9:16."
+        },
+        "batch_size": {
+          "type": "integer",
+          "description": "Number of outputs requested (1 to 4)."
+        },
+        "raw_prompt": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000,
+          "description": "User-entered prompt text."
+        },
+        "compiled_prompt": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 4000,
+          "description": "Prompt compiled according to the model prompt_strategy."
+        },
+        "negative_prompt": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Optional negative prompt."
+        },
+        "params": {
+          "type": "object",
+          "description": "Structured execution parameter map."
+        },
+        "credit_cost": {
+          "type": "integer",
+          "description": "Positive integer credit cost held for this job."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["QUEUED", "PROCESSING", "COMPLETED", "FAILED"],
+          "description": "Lifecycle state of the job."
+        },
+        "output_storage_keys": {
+          "type": "array",
+          "description": "Bounded list (max 4) of generated output storage keys or URLs."
+        },
+        "error_message": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Failure reason when status is FAILED."
+        },
+        "latency_ms": {
+          "type": "integer",
+          "description": "Observed execution latency in milliseconds."
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Execution start timestamp."
+        },
+        "completed_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Execution completion or failure timestamp."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation server timestamp."
+        }
+      },
+      "required": [
+        "user_id",
+        "model_id",
+        "mode",
+        "resolution",
+        "aspect_ratio",
+        "batch_size",
+        "raw_prompt",
+        "compiled_prompt",
+        "params",
+        "credit_cost",
+        "status",
+        "output_storage_keys",
+        "created_at"
+      ]
+    },
+    "CreditLedgerEntry": {
+      "title": "CreditLedgerEntry",
+      "description": "Immutable idempotent credit ledger entry implementing anti-double-spend HOLD, DEBIT, REFUND, BONUS, and TOPUP flows.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "job_id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional associated generation_jobs document ID."
+        },
+        "entry_type": {
+          "type": "string",
+          "enum": ["TOPUP", "BONUS", "HOLD", "DEBIT", "REFUND", "EXPIRE", "ADMIN_ADJUST"],
+          "description": "Ledger transaction classification."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Signed non-zero credit delta."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique idempotency key matching document ID."
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Structured audit metadata map."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": [
+        "user_id",
+        "entry_type",
+        "amount",
+        "idempotency_key",
+        "metadata",
+        "created_at"
+      ]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Idempotent IDR/USD payment transaction audit log for subscriptions and permanent rollover top-up packs.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["midtrans", "xendit", "stripe", "paypal", "lemonsqueezy"],
+          "description": "Payment gateway identifier."
+        },
+        "external_tx_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique external transaction ID matching document ID."
+        },
+        "plan_code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "description": "Purchased plan or top-up SKU code."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["IDR", "USD"],
+          "description": "Billing currency."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive transaction amount."
+        },
+        "credits_granted": {
+          "type": "integer",
+          "description": "Number of credits granted upon settlement."
+        },
+        "pro_days_granted": {
+          "type": "integer",
+          "description": "Number of PRO tier days granted upon settlement."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "PAID", "FAILED", "EXPIRED", "REFUNDED"],
+          "description": "Settlement status."
+        },
+        "email_sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when receipt email was sent."
+        },
+        "webhook_payload": {
+          "type": "object",
+          "description": "Structured gateway payload map."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable creation server timestamp."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "user_id",
+        "gateway",
+        "external_tx_id",
+        "plan_code",
+        "currency",
+        "amount",
+        "credits_granted",
+        "pro_days_granted",
+        "status",
+        "webhook_payload",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrative audit trail recording before/after state of privileged actions.",
+      "type": "object",
+      "properties": {
+        "admin_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Acting administrator UID."
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Action identifier."
+        },
+        "target_user_id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional target user UID."
+        },
+        "before_state": {
+          "type": "object",
+          "description": "State snapshot prior to change."
+        },
+        "after_state": {
+          "type": "object",
+          "description": "State snapshot after change."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["admin_id", "action", "created_at"]
+    },
+    "AdminRoleMarker": {
+      "title": "AdminRoleMarker",
+      "description": "Trusted marker document granting RBAC administrator privileges to a Firebase UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Administrator UID."
+        },
+        "granted_by": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Granting administrator UID."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Grant timestamp."
+        }
+      },
+      "required": ["uid", "created_at"]
+    },
+    "NarrativeWorkspace": {
+      "title": "NarrativeWorkspace",
+      "description": "Owner-scoped Narrative Command Canvas preferences including package preset, maturity stage, active branch, and 24-hour snoozed signals.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "preset": {
+          "type": "string",
+          "enum": ["SOLOPRENEUR", "GROWTH", "SCALE"]
+        },
+        "maturity_stage": {
+          "type": "string",
+          "enum": ["SETUP", "RUNNING", "OPTIMIZING"]
+        },
+        "active_branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "snoozed_signals": {
+          "type": "object"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "user_id",
+        "preset",
+        "maturity_stage",
+        "active_branch",
+        "snoozed_signals",
+        "updated_at"
+      ]
+    },
+    "NarrativeLedgerEntry": {
+      "title": "NarrativeLedgerEntry",
+      "description": "Append-only owner-scoped Vault daily cashflow transaction recorded manually or via automated payroll posting.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "coa": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["IN", "OUT"]
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "benchmark_limit": {
+          "type": "integer"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["MANUAL", "PAYROLL", "PROMO"]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "user_id",
+        "date",
+        "title",
+        "coa",
+        "type",
+        "amount",
+        "benchmark_limit",
+        "source",
+        "created_at"
+      ]
+    },
+    "NarrativeCatalogOverride": {
+      "title": "NarrativeCatalogOverride",
+      "description": "Owner-scoped SKU selling price update applied from HPP & Margin Pricing formula.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "item_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "selling_price": {
+          "type": "integer"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "user_id",
+        "item_id",
+        "item_name",
+        "selling_price",
+        "updated_at"
+      ]
+    },
+    "NarrativePayrollRun": {
+      "title": "NarrativePayrollRun",
+      "description": "Owner-scoped payroll run with terminal state locking from DRAFT to APPROVED to POSTED.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "period_label": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "APPROVED", "POSTED"]
+        },
+        "total_net_pay": {
+          "type": "integer"
+        },
+        "total_overtime_pay": {
+          "type": "integer"
+        },
+        "staff_count": {
+          "type": "integer"
+        },
+        "posted_at": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "vault_tx_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "user_id",
+        "period_label",
+        "status",
+        "total_net_pay",
+        "total_overtime_pay",
+        "staff_count",
+        "posted_at",
+        "vault_tx_id",
+        "updated_at"
+      ]
+    },
+    "NarrativeStudioAsset": {
+      "title": "NarrativeStudioAsset",
+      "description": "Owner-scoped campaign asset saved from Unified Mission Canvas to the Studio gallery.",
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "campaign_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "format": {
+          "type": "string",
+          "enum": ["Visual", "Video", "Audio", "Copy & Kalender"]
+        },
+        "aspect_ratio": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "created_label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "content_body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "image_url": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "formula_id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "user_id",
+        "campaign_name",
+        "title",
+        "format",
+        "aspect_ratio",
+        "created_label",
+        "summary",
+        "content_body",
+        "image_url",
+        "formula_id",
+        "created_at"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with PII isolation, RBAC role, tier, and atomic credit_balance cache."
+    },
+    "/model_registry/{modelId}": {
+      "schema": { "$ref": "#/entities/ModelRegistryEntry" },
+      "description": "Publicly readable active AI model registry; writable only by administrators."
+    },
+    "/prompt_presets/{presetId}": {
+      "schema": { "$ref": "#/entities/PromptPreset" },
+      "description": "Publicly readable active Smart Prompt Engine presets; writable only by administrators."
+    },
+    "/generation_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/GenerationJob" },
+      "description": "Owner-scoped AI generation job queue and execution audit records."
+    },
+    "/credit_ledger/{ledgerId}": {
+      "schema": { "$ref": "#/entities/CreditLedgerEntry" },
+      "description": "Immutable idempotent credit ledger with atomic HOLD, DEBIT, REFUND, BONUS, and TOPUP guarantees."
+    },
+    "/payment_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PaymentTransaction" },
+      "description": "Owner-scoped IDR/USD payment checkout intents and webhook settlement records."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Admin-only immutable audit logs."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRoleMarker" },
+      "description": "Admin-only RBAC marker documents."
+    },
+    "/narrative_workspaces/{userId}": {
+      "schema": { "$ref": "#/entities/NarrativeWorkspace" },
+      "description": "Owner-scoped Narrative Command Canvas workspace preferences and snoozed signals."
+    },
+    "/narrative_ledger/{txId}": {
+      "schema": { "$ref": "#/entities/NarrativeLedgerEntry" },
+      "description": "Append-only owner-scoped Vault daily cashflow entries."
+    },
+    "/narrative_catalog/{overrideId}": {
+      "schema": { "$ref": "#/entities/NarrativeCatalogOverride" },
+      "description": "Owner-scoped SKU price overrides synced from HPP & Margin Pricing formula."
+    },
+    "/narrative_payroll/{runId}": {
+      "schema": { "$ref": "#/entities/NarrativePayrollRun" },
+      "description": "Owner-scoped payroll run records with terminal state locking on POSTED."
+    },
+    "/narrative_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/NarrativeStudioAsset" },
+      "description": "Owner-scoped saved Studio campaign assets generated via Unified Mission Canvas."
+    }
+  }
+}

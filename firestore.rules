@@ -1,0 +1,802 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // PILLAR 0: GLOBAL DEFAULT-DENY SAFETY NET
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PILLAR 3 & GLOBAL PRIMITIVES
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 80 && slug.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'clipopaentertainment@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalTimestamp(data, key) {
+      return !(key in data) || data[key] == null || data[key] is timestamp;
+    }
+
+    function isOptionalIntRange(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    // =========================================================================
+    // PILLAR 2: VALIDATION BLUEPRINTS (SYNCHRONIZED WITH firebase-blueprint.json)
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'id', 'email', 'oauth_provider', 'oauth_provider_id', 'is_private_relay',
+          'role', 'tier', 'is_suspended', 'credit_balance', 'last_login_at',
+          'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'full_name', 'avatar_url', 'oauth_provider', 'oauth_provider_id',
+          'is_private_relay', 'role', 'tier', 'pro_expires_at', 'is_suspended',
+          'credit_balance', 'last_ledger_id', 'last_login_at', 'created_at', 'updated_at'
+        ])
+        && data.id is string && data.id == userId && isValidId(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isOptionalString(data, 'full_name', 120)
+        && isOptionalString(data, 'avatar_url', 512)
+        && data.oauth_provider is string && data.oauth_provider in ['google', 'apple']
+        && data.oauth_provider_id is string && data.oauth_provider_id.size() >= 1 && data.oauth_provider_id.size() <= 128
+        && data.is_private_relay is bool
+        && data.role is string && data.role in ['USER', 'ADMIN']
+        && data.tier is string && data.tier in ['FREE', 'PRO']
+        && isOptionalTimestamp(data, 'pro_expires_at')
+        && data.is_suspended is bool
+        && data.credit_balance is int && data.credit_balance >= 0 && data.credit_balance <= 10000000
+        && (!('last_ledger_id' in data) || data.last_ledger_id == null || isValidId(data.last_ledger_id))
+        && data.last_login_at is timestamp
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidModelRegistry(data, modelId) {
+      return data.keys().hasAll([
+          'slug', 'display_name', 'provider', 'provider_model_id', 'prompt_strategy',
+          'base_credit_cost', 'api_unit_cost_usd', 'is_pro_only', 'max_resolution',
+          'is_active', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'display_name', 'provider', 'provider_model_id', 'prompt_strategy',
+          'base_credit_cost', 'api_unit_cost_usd', 'is_pro_only', 'max_resolution',
+          'is_active', 'created_at'
+        ])
+        && data.slug is string && data.slug == modelId && isValidSlug(data.slug)
+        && data.display_name is string && data.display_name.size() >= 2 && data.display_name.size() <= 100
+        && data.provider is string && data.provider in ['replicate', 'fal', 'vertex', 'openai', 'gemini']
+        && data.provider_model_id is string && data.provider_model_id.size() >= 2 && data.provider_model_id.size() <= 160
+        && data.prompt_strategy is string && data.prompt_strategy in ['NATURAL_PROSE', 'TAG_WEIGHTED', 'UPSCALER']
+        && data.base_credit_cost is int && data.base_credit_cost > 0 && data.base_credit_cost <= 500
+        && data.api_unit_cost_usd is number && data.api_unit_cost_usd >= 0 && data.api_unit_cost_usd <= 100
+        && data.is_pro_only is bool
+        && data.max_resolution is string && data.max_resolution in ['1K', '2K', '4K']
+        && data.is_active is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidPromptPreset(data, presetId) {
+      return data.keys().hasAll([
+          'slug', 'category', 'style_name', 'template_blocks', 'default_params',
+          'is_pro_only', 'is_active', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'category', 'style_name', 'template_blocks', 'negative_prompt',
+          'default_params', 'is_pro_only', 'is_active', 'created_at'
+        ])
+        && data.slug is string && data.slug == presetId && isValidSlug(data.slug)
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.style_name is string && data.style_name.size() >= 2 && data.style_name.size() <= 100
+        && data.template_blocks is map && data.template_blocks.keys().size() <= 16
+        && isOptionalString(data, 'negative_prompt', 1000)
+        && data.default_params is map && data.default_params.keys().size() <= 20
+        && data.is_pro_only is bool
+        && data.is_active is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidOutputStorageKeys(listVal) {
+      return listVal is list
+        && listVal.size() <= 4
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 512));
+    }
+
+    function isValidGenerationJob(data) {
+      return data.keys().hasAll([
+          'user_id', 'model_id', 'mode', 'resolution', 'aspect_ratio', 'batch_size',
+          'raw_prompt', 'compiled_prompt', 'params', 'credit_cost', 'status',
+          'output_storage_keys', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'model_id', 'preset_id', 'mode', 'resolution', 'aspect_ratio',
+          'batch_size', 'raw_prompt', 'compiled_prompt', 'negative_prompt', 'params',
+          'credit_cost', 'status', 'output_storage_keys', 'error_message', 'latency_ms',
+          'started_at', 'completed_at', 'created_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && data.model_id is string && isValidSlug(data.model_id)
+        && (!('preset_id' in data) || data.preset_id == null || isValidSlug(data.preset_id))
+        && data.mode is string && data.mode in ['GENERATE', 'IMG2IMG', 'UPSCALE_4X', 'INPAINT']
+        && data.resolution is string && data.resolution in ['1K', '2K', '4K']
+        && data.aspect_ratio is string && data.aspect_ratio.size() >= 3 && data.aspect_ratio.size() <= 10
+        && data.batch_size is int && data.batch_size >= 1 && data.batch_size <= 4
+        && data.raw_prompt is string && data.raw_prompt.size() >= 3 && data.raw_prompt.size() <= 2000
+        && data.compiled_prompt is string && data.compiled_prompt.size() >= 3 && data.compiled_prompt.size() <= 4000
+        && isOptionalString(data, 'negative_prompt', 1000)
+        && data.params is map && data.params.keys().size() <= 20
+        && data.credit_cost is int && data.credit_cost > 0 && data.credit_cost <= 2000
+        && data.status is string && data.status in ['QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED']
+        && isValidOutputStorageKeys(data.output_storage_keys)
+        && isOptionalString(data, 'error_message', 500)
+        && isOptionalIntRange(data, 'latency_ms', 0, 600000)
+        && isOptionalTimestamp(data, 'started_at')
+        && isOptionalTimestamp(data, 'completed_at')
+        && data.created_at is timestamp;
+    }
+
+    function isValidCreditLedgerEntry(data, ledgerId) {
+      return data.keys().hasAll([
+          'user_id', 'entry_type', 'amount', 'idempotency_key', 'metadata', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'job_id', 'entry_type', 'amount', 'idempotency_key', 'metadata', 'created_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && (!('job_id' in data) || data.job_id == null || isValidId(data.job_id))
+        && data.entry_type is string && data.entry_type in ['TOPUP', 'BONUS', 'HOLD', 'DEBIT', 'REFUND', 'EXPIRE', 'ADMIN_ADJUST']
+        && data.amount is int && data.amount != 0 && data.amount >= -100000 && data.amount <= 1000000
+        && data.idempotency_key is string && data.idempotency_key == ledgerId && isValidId(data.idempotency_key)
+        && data.metadata is map && data.metadata.keys().size() <= 16
+        && data.created_at is timestamp;
+    }
+
+    function isValidPaymentTransaction(data, txId) {
+      return data.keys().hasAll([
+          'user_id', 'gateway', 'external_tx_id', 'plan_code', 'currency', 'amount',
+          'credits_granted', 'pro_days_granted', 'status', 'webhook_payload',
+          'created_at', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'gateway', 'external_tx_id', 'plan_code', 'currency', 'amount',
+          'credits_granted', 'pro_days_granted', 'status', 'email_sent_at',
+          'webhook_payload', 'created_at', 'updated_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && data.gateway is string && data.gateway in ['midtrans', 'xendit', 'stripe', 'paypal', 'lemonsqueezy']
+        && data.external_tx_id is string && data.external_tx_id == txId && isValidId(data.external_tx_id)
+        && data.plan_code is string && data.plan_code.size() >= 2 && data.plan_code.size() <= 64
+        && data.currency is string && data.currency in ['IDR', 'USD']
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.credits_granted is int && data.credits_granted >= 0 && data.credits_granted <= 1000000
+        && data.pro_days_granted is int && data.pro_days_granted >= 0 && data.pro_days_granted <= 3660
+        && data.status is string && data.status in ['PENDING', 'PAID', 'FAILED', 'EXPIRED', 'REFUNDED']
+        && isOptionalTimestamp(data, 'email_sent_at')
+        && data.webhook_payload is map && data.webhook_payload.keys().size() <= 20
+        && data.created_at is timestamp
+        && data.updated_at is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['admin_id', 'action', 'created_at'])
+        && data.keys().hasOnly(['admin_id', 'action', 'target_user_id', 'before_state', 'after_state', 'created_at'])
+        && data.admin_id is string && isValidId(data.admin_id)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 100
+        && (!('target_user_id' in data) || data.target_user_id == null || isValidId(data.target_user_id))
+        && (!('before_state' in data) || data.before_state == null || (data.before_state is map && data.before_state.keys().size() <= 20))
+        && (!('after_state' in data) || data.after_state == null || (data.after_state is map && data.after_state.keys().size() <= 20))
+        && data.created_at is timestamp;
+    }
+
+    function isValidAdminMarker(data, adminId) {
+      return data.keys().hasAll(['uid', 'created_at'])
+        && data.keys().hasOnly(['uid', 'granted_by', 'created_at'])
+        && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && (!('granted_by' in data) || data.granted_by == null || isValidId(data.granted_by))
+        && data.created_at is timestamp;
+    }
+
+    // =========================================================================
+    // 1. USERS (PII Isolated, Self-Registration Guarded, Atomic Credit Sync)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && incoming().last_login_at == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'USER'
+            && incoming().tier == 'FREE'
+            && incoming().is_suspended == false
+            && incoming().credit_balance == 25
+            && incoming().last_ledger_id == ('welcome_' + userId)
+            && existsAfter(/databases/$(database)/documents/credit_ledger/$(('welcome_' + userId)))
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().id == existing().id
+        && incoming().created_at == existing().created_at
+        && incoming().oauth_provider == existing().oauth_provider
+        && incoming().oauth_provider_id == existing().oauth_provider_id
+        && incoming().updated_at == request.time
+        && (
+          // Tier 1: Admin management
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'full_name', 'avatar_url', 'role', 'tier', 'pro_expires_at',
+              'is_suspended', 'credit_balance', 'last_ledger_id', 'last_login_at', 'updated_at'
+            ])
+          ) ||
+          // Action A: Owner login/profile sync
+          (
+            isOwner(userId)
+            && existing().is_suspended == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'avatar_url', 'last_login_at', 'updated_at'])
+            && incoming().last_login_at == request.time
+          ) ||
+          // Action B: Atomic Credit HOLD deduction paired with new hold ledger entry
+          (
+            isOwner(userId)
+            && existing().is_suspended == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['credit_balance', 'last_ledger_id', 'updated_at'])
+            && incoming().last_ledger_id is string
+            && incoming().last_ledger_id.matches('^hold_[a-zA-Z0-9_\\-]+$')
+            && incoming().credit_balance < existing().credit_balance
+            && incoming().credit_balance >= 0
+            && !exists(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id))
+            && existsAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id))
+            && getAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id)).data.user_id == userId
+            && getAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id)).data.entry_type == 'HOLD'
+            && incoming().credit_balance == existing().credit_balance + getAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id)).data.amount
+          ) ||
+          // Action C: Atomic Credit REFUND restoration paired with new refund ledger entry
+          (
+            isOwner(userId)
+            && existing().is_suspended == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['credit_balance', 'last_ledger_id', 'updated_at'])
+            && incoming().last_ledger_id is string
+            && incoming().last_ledger_id.matches('^refund_[a-zA-Z0-9_\\-]+$')
+            && incoming().credit_balance > existing().credit_balance
+            && !exists(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id))
+            && existsAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id))
+            && getAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id)).data.user_id == userId
+            && getAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id)).data.entry_type == 'REFUND'
+            && incoming().credit_balance == existing().credit_balance + getAfter(/databases/$(database)/documents/credit_ledger/$(incoming().last_ledger_id)).data.amount
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // =========================================================================
+    // 2. MODEL REGISTRY (Active Catalog Readable, Admin-Managed)
+    // =========================================================================
+    match /model_registry/{modelId} {
+      allow get: if isValidSlug(modelId) && (existing().is_active == true || isAdmin());
+      allow list: if resource.data.is_active == true || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidSlug(modelId)
+        && isValidModelRegistry(incoming(), modelId)
+        && incoming().created_at == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidSlug(modelId)
+        && isValidModelRegistry(incoming(), modelId)
+        && incoming().slug == existing().slug
+        && incoming().created_at == existing().created_at
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'display_name', 'provider', 'provider_model_id', 'prompt_strategy',
+          'base_credit_cost', 'api_unit_cost_usd', 'is_pro_only', 'max_resolution', 'is_active'
+        ]);
+
+      allow delete: if isAdmin() && isValidSlug(modelId);
+    }
+
+    // =========================================================================
+    // 3. PROMPT PRESETS (Active Presets Readable, Admin-Managed)
+    // =========================================================================
+    match /prompt_presets/{presetId} {
+      allow get: if isValidSlug(presetId) && (existing().is_active == true || isAdmin());
+      allow list: if resource.data.is_active == true || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidSlug(presetId)
+        && isValidPromptPreset(incoming(), presetId)
+        && incoming().created_at == request.time
+        && isAdmin();
+
+      allow update: if isVerifiedUser()
+        && isValidSlug(presetId)
+        && isValidPromptPreset(incoming(), presetId)
+        && incoming().slug == existing().slug
+        && incoming().created_at == existing().created_at
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'style_name', 'template_blocks', 'negative_prompt',
+          'default_params', 'is_pro_only', 'is_active'
+        ]);
+
+      allow delete: if isAdmin() && isValidSlug(presetId);
+    }
+
+    // =========================================================================
+    // 4. GENERATION JOBS (Owner-Scoped, Atomic Credit Hold, Terminal Locking)
+    // =========================================================================
+    match /generation_jobs/{jobId} {
+      allow get: if isSignedIn() && isValidId(jobId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidGenerationJob(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().status == 'QUEUED'
+        && incoming().output_storage_keys.size() == 0
+        && incoming().created_at == request.time
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_suspended == false
+        && get(/databases/$(database)/documents/model_registry/$(incoming().model_id)).data.is_active == true
+        && (
+          get(/databases/$(database)/documents/model_registry/$(incoming().model_id)).data.is_pro_only == false ||
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tier == 'PRO' ||
+          isAdmin()
+        )
+        && incoming().credit_cost >= get(/databases/$(database)/documents/model_registry/$(incoming().model_id)).data.base_credit_cost * incoming().batch_size
+        && getAfter(/databases/$(database)/documents/credit_ledger/$(('hold_' + jobId))).data.amount == -incoming().credit_cost;
+
+      allow update: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidGenerationJob(incoming())
+        && incoming().user_id == existing().user_id
+        && incoming().model_id == existing().model_id
+        && incoming().credit_cost == existing().credit_cost
+        && incoming().created_at == existing().created_at
+        && (
+          // Tier 1: Admin override
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'output_storage_keys', 'error_message', 'latency_ms', 'started_at', 'completed_at'
+            ])
+          ) ||
+          // Action A: QUEUED -> PROCESSING
+          (
+            existing().user_id == request.auth.uid
+            && existing().status == 'QUEUED'
+            && incoming().status == 'PROCESSING'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'started_at'])
+            && incoming().started_at == request.time
+          ) ||
+          // Action B: QUEUED|PROCESSING -> COMPLETED (Atomic with HOLD -> DEBIT commit)
+          (
+            existing().user_id == request.auth.uid
+            && existing().status in ['QUEUED', 'PROCESSING']
+            && incoming().status == 'COMPLETED'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'output_storage_keys', 'latency_ms', 'completed_at'])
+            && incoming().completed_at == request.time
+            && getAfter(/databases/$(database)/documents/credit_ledger/$(('hold_' + jobId))).data.entry_type == 'DEBIT'
+          ) ||
+          // Action C: QUEUED|PROCESSING -> FAILED (Atomic with REFUND ledger entry)
+          (
+            existing().user_id == request.auth.uid
+            && existing().status in ['QUEUED', 'PROCESSING']
+            && incoming().status == 'FAILED'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'error_message', 'latency_ms', 'completed_at'])
+            && incoming().completed_at == request.time
+            && existsAfter(/databases/$(database)/documents/credit_ledger/$(('refund_' + jobId)))
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(jobId);
+    }
+
+    // =========================================================================
+    // 5. CREDIT LEDGER (Immutable Anti-Double-Spend & Anti-Minting Ledger)
+    // =========================================================================
+    match /credit_ledger/{ledgerId} {
+      allow get: if isSignedIn() && isValidId(ledgerId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(ledgerId)
+        && isValidCreditLedgerEntry(incoming(), ledgerId)
+        && incoming().created_at == request.time
+        && (
+          // Tier 1: Admin topup, adjustment, or expiration
+          isAdmin() ||
+          // Action A: One-time Welcome Bonus atomically with new UserProfile
+          (
+            incoming().user_id == request.auth.uid
+            && incoming().entry_type == 'BONUS'
+            && incoming().amount == 25
+            && ledgerId == ('welcome_' + request.auth.uid)
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          ) ||
+          // Action B: Atomic HOLD paired with generation_jobs creation and user balance deduction
+          (
+            incoming().user_id == request.auth.uid
+            && incoming().entry_type == 'HOLD'
+            && incoming().amount < 0
+            && ('job_id' in incoming()) && incoming().job_id is string
+            && ledgerId == ('hold_' + incoming().job_id)
+            && getAfter(/databases/$(database)/documents/generation_jobs/$(incoming().job_id)).data.user_id == request.auth.uid
+            && getAfter(/databases/$(database)/documents/generation_jobs/$(incoming().job_id)).data.credit_cost == -incoming().amount
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.credit_balance ==
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.credit_balance + incoming().amount
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.credit_balance >= 0
+          ) ||
+          // Action C: Idempotent REFUND strictly for FAILED job with prior HOLD
+          (
+            incoming().user_id == request.auth.uid
+            && incoming().entry_type == 'REFUND'
+            && incoming().amount > 0
+            && ('job_id' in incoming()) && incoming().job_id is string
+            && ledgerId == ('refund_' + incoming().job_id)
+            && get(/databases/$(database)/documents/credit_ledger/$(('hold_' + incoming().job_id))).data.user_id == request.auth.uid
+            && get(/databases/$(database)/documents/credit_ledger/$(('hold_' + incoming().job_id))).data.entry_type in ['HOLD', 'DEBIT']
+            && incoming().amount == -get(/databases/$(database)/documents/credit_ledger/$(('hold_' + incoming().job_id))).data.amount
+            && getAfter(/databases/$(database)/documents/generation_jobs/$(incoming().job_id)).data.status == 'FAILED'
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.credit_balance ==
+               get(/databases/$(database)/documents/users/$(request.auth.uid)).data.credit_balance + incoming().amount
+          )
+        );
+
+      // Only valid mutation is HOLD -> DEBIT commit on job completion (or Admin)
+      allow update: if isVerifiedUser()
+        && isValidId(ledgerId)
+        && isValidCreditLedgerEntry(incoming(), ledgerId)
+        && incoming().user_id == existing().user_id
+        && incoming().amount == existing().amount
+        && incoming().idempotency_key == existing().idempotency_key
+        && incoming().created_at == existing().created_at
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['entry_type', 'metadata'])
+          ) ||
+          (
+            existing().user_id == request.auth.uid
+            && existing().entry_type == 'HOLD'
+            && incoming().entry_type == 'DEBIT'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['entry_type'])
+            && ('job_id' in existing()) && existing().job_id is string
+            && ledgerId == ('hold_' + existing().job_id)
+            && getAfter(/databases/$(database)/documents/generation_jobs/$(existing().job_id)).data.status == 'COMPLETED'
+          )
+        );
+
+      // Immutable ledger: never deletable
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 6. PAYMENT TRANSACTIONS (Owner Read + Pending Intent; Admin Settlement)
+    // =========================================================================
+    match /payment_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidPaymentTransaction(incoming(), txId)
+        && incoming().created_at == request.time
+        && incoming().updated_at == request.time
+        && (
+          isAdmin() ||
+          (
+            incoming().user_id == request.auth.uid
+            && incoming().status == 'PENDING'
+            && incoming().credits_granted == 0
+            && incoming().pro_days_granted == 0
+          )
+        );
+
+      // Terminal State Locking: only Admin can settle PENDING transactions
+      allow update: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidPaymentTransaction(incoming(), txId)
+        && incoming().user_id == existing().user_id
+        && incoming().external_tx_id == existing().external_tx_id
+        && incoming().created_at == existing().created_at
+        && incoming().updated_at == request.time
+        && existing().status == 'PENDING'
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'credits_granted', 'pro_days_granted', 'email_sent_at', 'webhook_payload', 'updated_at'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 7. ADMIN AUDIT LOGS (Strictly Admin-Only, Append-Only Immutable)
+    // =========================================================================
+    match /admin_audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming())
+        && incoming().admin_id == request.auth.uid
+        && incoming().created_at == request.time
+        && isAdmin();
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 8. ADMINS RBAC MARKERS (Strictly Admin-Only)
+    // =========================================================================
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(adminId)
+        && isValidAdminMarker(incoming(), adminId)
+        && incoming().created_at == request.time
+        && isAdmin();
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // =========================================================================
+    // 9. NARRATIVE COMMAND CANVAS — VALIDATION BLUEPRINTS
+    // =========================================================================
+    function isValidNarrativeWorkspace(data, userId) {
+      return data.keys().hasAll([
+          'user_id', 'preset', 'maturity_stage', 'active_branch', 'snoozed_signals', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'preset', 'maturity_stage', 'active_branch', 'snoozed_signals', 'updated_at'
+        ])
+        && data.user_id is string && data.user_id == userId && isValidId(data.user_id)
+        && data.preset is string && data.preset in ['SOLOPRENEUR', 'GROWTH', 'SCALE']
+        && data.maturity_stage is string && data.maturity_stage in ['SETUP', 'RUNNING', 'OPTIMIZING']
+        && data.active_branch is string && data.active_branch.size() >= 1 && data.active_branch.size() <= 80
+        && data.snoozed_signals is map && data.snoozed_signals.keys().size() <= 16
+        && data.updated_at is timestamp;
+    }
+
+    function isValidNarrativeLedgerEntry(data) {
+      return data.keys().hasAll([
+          'user_id', 'date', 'title', 'coa', 'type', 'amount', 'benchmark_limit', 'source', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'date', 'title', 'coa', 'type', 'amount', 'benchmark_limit', 'source', 'created_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 16
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.coa is string && data.coa.size() >= 2 && data.coa.size() <= 80
+        && data.type is string && data.type in ['IN', 'OUT']
+        && data.amount is int && data.amount >= 0 && data.amount <= 10000000000
+        && data.benchmark_limit is int && data.benchmark_limit >= 0 && data.benchmark_limit <= 10000000000
+        && data.source is string && data.source in ['MANUAL', 'PAYROLL', 'PROMO']
+        && data.created_at is timestamp;
+    }
+
+    function isValidNarrativeCatalogOverride(data) {
+      return data.keys().hasAll([
+          'user_id', 'item_id', 'item_name', 'selling_price', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'item_id', 'item_name', 'selling_price', 'updated_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && data.item_id is string && data.item_id.size() >= 1 && data.item_id.size() <= 64
+        && data.item_name is string && data.item_name.size() >= 1 && data.item_name.size() <= 120
+        && data.selling_price is int && data.selling_price >= 1000 && data.selling_price <= 1000000000
+        && data.updated_at is timestamp;
+    }
+
+    function isValidNarrativePayrollRun(data) {
+      return data.keys().hasAll([
+          'user_id', 'period_label', 'status', 'total_net_pay', 'total_overtime_pay',
+          'staff_count', 'posted_at', 'vault_tx_id', 'updated_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'period_label', 'status', 'total_net_pay', 'total_overtime_pay',
+          'staff_count', 'posted_at', 'vault_tx_id', 'updated_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && data.period_label is string && data.period_label.size() >= 2 && data.period_label.size() <= 64
+        && data.status is string && data.status in ['DRAFT', 'APPROVED', 'POSTED']
+        && data.total_net_pay is int && data.total_net_pay >= 0 && data.total_net_pay <= 10000000000
+        && data.total_overtime_pay is int && data.total_overtime_pay >= 0 && data.total_overtime_pay <= 10000000000
+        && data.staff_count is int && data.staff_count >= 1 && data.staff_count <= 500
+        && data.posted_at is string && data.posted_at.size() <= 48
+        && data.vault_tx_id is string && data.vault_tx_id.size() <= 64
+        && data.updated_at is timestamp;
+    }
+
+    function isValidNarrativeStudioAsset(data) {
+      return data.keys().hasAll([
+          'user_id', 'campaign_name', 'title', 'format', 'aspect_ratio',
+          'created_label', 'summary', 'content_body', 'image_url', 'formula_id', 'created_at'
+        ])
+        && data.keys().hasOnly([
+          'user_id', 'campaign_name', 'title', 'format', 'aspect_ratio',
+          'created_label', 'summary', 'content_body', 'image_url', 'formula_id', 'created_at'
+        ])
+        && data.user_id is string && isValidId(data.user_id)
+        && data.campaign_name is string && data.campaign_name.size() >= 1 && data.campaign_name.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.format is string && data.format in ['Visual', 'Video', 'Audio', 'Copy & Kalender']
+        && data.aspect_ratio is string && data.aspect_ratio.size() >= 1 && data.aspect_ratio.size() <= 24
+        && data.created_label is string && data.created_label.size() >= 1 && data.created_label.size() <= 48
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 320
+        && data.content_body is string && data.content_body.size() >= 1 && data.content_body.size() <= 4000
+        && data.image_url is string && data.image_url.size() <= 300
+        && data.formula_id is string && data.formula_id.size() >= 2 && data.formula_id.size() <= 80
+        && data.created_at is timestamp;
+    }
+
+    // 9a. NARRATIVE WORKSPACES (Owner-Scoped Preferences)
+    match /narrative_workspaces/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidNarrativeWorkspace(incoming(), userId)
+        && incoming().updated_at == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidNarrativeWorkspace(incoming(), userId)
+        && incoming().user_id == existing().user_id
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'preset', 'maturity_stage', 'active_branch', 'snoozed_signals', 'updated_at'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 9b. NARRATIVE LEDGER (Append-Only Owner-Scoped Vault Entries)
+    match /narrative_ledger/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidNarrativeLedgerEntry(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().created_at == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+
+    // 9c. NARRATIVE CATALOG OVERRIDES (Owner-Scoped SKU Pricing)
+    match /narrative_catalog/{overrideId} {
+      allow get: if isSignedIn() && isValidId(overrideId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(overrideId)
+        && isValidNarrativeCatalogOverride(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().updated_at == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(overrideId)
+        && isValidNarrativeCatalogOverride(incoming())
+        && existing().user_id == request.auth.uid
+        && incoming().user_id == existing().user_id
+        && incoming().item_id == existing().item_id
+        && incoming().updated_at == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['item_name', 'selling_price', 'updated_at']);
+
+      allow delete: if isAdmin() && isValidId(overrideId);
+    }
+
+    // 9d. NARRATIVE PAYROLL RUNS (Owner-Scoped + Terminal State Lock on POSTED)
+    match /narrative_payroll/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(runId)
+        && isValidNarrativePayrollRun(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().updated_at == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(runId)
+        && isValidNarrativePayrollRun(incoming())
+        && existing().user_id == request.auth.uid
+        && incoming().user_id == existing().user_id
+        && incoming().period_label == existing().period_label
+        && incoming().updated_at == request.time
+        && existing().status != 'POSTED'
+        && (
+          (existing().status == 'DRAFT' && incoming().status in ['DRAFT', 'APPROVED', 'POSTED']) ||
+          (existing().status == 'APPROVED' && incoming().status in ['APPROVED', 'POSTED'])
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'total_net_pay', 'total_overtime_pay', 'staff_count', 'posted_at', 'vault_tx_id', 'updated_at'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(runId);
+    }
+
+    // 9e. NARRATIVE STUDIO ASSETS (Owner-Scoped Campaign Gallery)
+    match /narrative_assets/{assetId} {
+      allow get: if isSignedIn() && isValidId(assetId) && (existing().user_id == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(assetId)
+        && isValidNarrativeStudioAsset(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().created_at == request.time;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(assetId) && (existing().user_id == request.auth.uid || isAdmin());
+    }
+  }
+}
